@@ -1,5 +1,5 @@
 // Teste de ponta a ponta contra o app rodando e um MySQL/MariaDB com db/schema.sql aplicado.
-// Uso: npm run build && npm start (com .env.local), em outro terminal: node --env-file=.env.local scripts/e2e.mjs [caminho-do-log-do-app]
+// Uso: npm run build e o app rodando (com .env.local), em outro terminal: node --env-file=.env.local scripts/e2e.mjs [caminho-do-log-do-app]
 import mysql from "mysql2/promise";
 import Stripe from "stripe";
 import { readFileSync } from "node:fs";
@@ -28,8 +28,16 @@ function navegador() {
     return r;
   };
   const api = async (caminho, metodo = "GET", corpo) => { const r = await req(caminho, metodo, corpo); let d = null; try { d = await r.json(); } catch {} return { status: r.status, d }; };
+  const relatorio = async (id, versao) => {
+    for (let k = 0; k < 60; k++) {
+      const r = await api(`/api/relatorios/${id}`, "POST", { versao });
+      if (r.status !== 202) return r;
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+    return { status: 504, d: null };
+  };
   const html = async (caminho) => { const r = await req(caminho); return { status: r.status, t: (await r.text()).replace(/<!-- -->/g, "").replace(/ /g, " ") }; };
-  return { req, api, html, get cookie() { return cookie; } };
+  return { req, api, html, relatorio, get cookie() { return cookie; } };
 }
 const ultimoLink = (email) => {
   const linhas = readFileSync(LOG, "utf8").split("\n").filter((l) => l.includes(`(sem SMTP) para ${email}:`));
@@ -61,6 +69,8 @@ ok((await outro.api(`/api/avaliacoes/${id}`)).status === 404, "outra pessoa não
 ok((await outro.api(`/api/relatorios/${id}`, "POST", { versao: "gratuito" })).status === 404, "outra pessoa não acessa o relatório");
 ok((await navegador().api(`/api/avaliacoes/${id}`)).status === 401, "sem sessão não acessa nada");
 r = await p1.api(`/api/relatorios/${id}`, "POST", { versao: "gratuito" });
+ok(r.status === 202 && r.d.gerando, "relatório é gerado em segundo plano (202)");
+r = await p1.relatorio(id, "gratuito");
 ok(r.status === 200 && r.d.conteudo.pontos_fortes.length === 5, `relatório gratuito gerado (origem: ${r.d?.origem})`);
 ok((await p1.api(`/api/relatorios/${id}`, "POST", { versao: "completo" })).status === 402, "completo bloqueado antes do pagamento");
 let h = await p1.html(`/resultado/${id}`);
@@ -80,7 +90,7 @@ ok(!(await um("SELECT liberado FROM avaliacoes WHERE id = ?", [id])).liberado, "
 await Promise.all([webhook("checkout.session.async_payment_succeeded", sessao), webhook("checkout.session.async_payment_succeeded", sessao)]);
 const av2 = await um("SELECT liberado, liberado_por FROM avaliacoes WHERE id = ?", [id]);
 ok(av2.liberado === 1 && av2.liberado_por === "pagamento", "Pix confirmado libera o completo (reentrega simultânea sem erro)");
-r = await p1.api(`/api/relatorios/${id}`, "POST", { versao: "completo" });
+r = await p1.relatorio(id, "completo");
 ok(r.status === 200 && r.d.conteudo.plano.length === 4, `relatório completo gerado (origem: ${r.d?.origem})`);
 h = await p1.html(`/resultado/${id}`);
 ok(h.t.includes("Seta verde") && h.t.includes("4w5") && !h.t.includes("Desbloquear por"), "página mostra o completo com asa e setas");
@@ -141,6 +151,12 @@ ok((await gestor.api("/api/admin/instituicoes", "POST", { nome: "X", gestor_emai
 // 4. Exclusão de conta
 ok((await outro.api("/api/conta", "DELETE")).status === 200, "exclusão de conta");
 ok((await outro.api(`/api/avaliacoes/${id}`)).status === 401, "sessão some junto com a conta");
+
+// 5. Limpeza diária (cron)
+ok((await fetch(`${APP}/api/tarefas/limpeza?chave=errada`)).status === 403, "limpeza exige a chave");
+await q("UPDATE avaliacoes SET criada_em = UTC_TIMESTAMP() - INTERVAL 100 DAY WHERE status <> 'concluida'");
+const lp = await (await fetch(`${APP}/api/tarefas/limpeza?chave=${process.env.CRON_SECRET}`)).json();
+ok(lp.testes_abandonados >= 1 && (await um("SELECT COUNT(*) AS n FROM avaliacoes WHERE status <> 'concluida'")).n == 0, `limpeza apaga testes abandonados (${lp.testes_abandonados})`);
 
 await db.end();
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");

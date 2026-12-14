@@ -10,12 +10,19 @@ function useRelatorio(id: string, versao: "gratuito" | "completo", ativo: boolea
   const [erro, setErro] = useState(false);
   useEffect(() => {
     if (!ativo) return;
-    let vivo = true;
-    fetch(`/api/relatorios/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versao }) })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((x) => vivo && setD(x.conteudo))
-      .catch(() => vivo && setErro(true));
-    return () => { vivo = false; };
+    let vivo = true, tentativas = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const pedir = async () => {
+      try {
+        const r = await fetch(`/api/relatorios/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versao }) });
+        if (!vivo) return;
+        if (r.status === 202 && ++tentativas < 75) { t = setTimeout(pedir, 4000); return; } // até ~5 minutos
+        if (!r.ok) throw new Error();
+        setD((await r.json()).conteudo);
+      } catch { if (vivo) setErro(true); }
+    };
+    pedir();
+    return () => { vivo = false; clearTimeout(t); };
   }, [id, versao, ativo]);
   return { d, erro };
 }
