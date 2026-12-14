@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { LIKERT, PARES, ESCALA } from "@/lib/questionario";
-import { supabaseNavegador } from "@/lib/supabase/client";
 
 type Etapa = "cadastro" | "likert" | "pares" | "objetivo" | "desempate" | "enviando";
 type Resp = { lik: Record<string, number>; par: Record<string, "A" | "B">; tb: Record<string, "A" | "B"> };
@@ -39,9 +38,6 @@ export default function Teste() {
   async function iniciar() {
     setErro(""); setOcupado(true);
     try {
-      const sb = supabaseNavegador();
-      const { data } = await sb.auth.getUser();
-      if (!data.user) { const { error } = await sb.auth.signInAnonymously(); if (error) throw new Error("Não foi possível iniciar a sessão."); }
       const d = await api("/api/avaliacoes", "POST", {
         consentimento: f.aceite, codigo: f.codigo,
         pessoa: { nome: f.nome, tratamento: f.tratamento, faixa: f.faixa, contexto: f.contexto, papel: f.papel },

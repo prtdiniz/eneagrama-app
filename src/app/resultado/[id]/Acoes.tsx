@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabaseNavegador } from "@/lib/supabase/client";
 
 export function Desbloquear({ id, preco, aguardando }: { id: string; preco: string; aguardando: boolean }) {
   const router = useRouter();
@@ -28,25 +27,25 @@ export function Desbloquear({ id, preco, aguardando }: { id: string; preco: stri
   );
 }
 
-export function SalvarAcesso() {
+export function SalvarAcesso({ proximo }: { proximo: string }) {
   const [email, setEmail] = useState("");
   const [estado, setEstado] = useState<"" | "enviando" | "ok" | "erro">("");
   async function enviar(e: React.FormEvent) {
     e.preventDefault(); setEstado("enviando");
-    const { error } = await supabaseNavegador().auth.updateUser({ email }, { emailRedirectTo: `${window.location.origin}/auth/callback?next=/minha-conta` });
-    setEstado(error ? "erro" : "ok");
+    const r = await fetch("/api/auth/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, proximo }) });
+    setEstado(r.ok ? "ok" : "erro");
   }
   return (
     <div className="card">
       <b>Guarde o acesso ao seu resultado</b>
       <p className="small">Informe seu e-mail para voltar ao relatório depois, de qualquer aparelho.</p>
-      {estado === "ok" ? <p>Enviamos um link de confirmação para {email}.</p> : (
+      {estado === "ok" ? <p>Enviamos um link para {email}. Clique nele para confirmar; depois é só pedir um novo link em Entrar sempre que quiser voltar.</p> : (
         <form onSubmit={enviar} className="linha" style={{ marginTop: 6 }}>
           <input type="email" required placeholder="seu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ flex: "1 1 220px" }} aria-label="E-mail" />
           <button disabled={estado === "enviando"}>Salvar acesso</button>
         </form>
       )}
-      {estado === "erro" && <p className="small">Não foi possível salvar agora. Esse e-mail pode já ter uma conta: entre por <a href="/entrar">esta página</a>.</p>}
+      {estado === "erro" && <p className="small">Não foi possível enviar agora. Tente de novo em alguns minutos.</p>}
     </div>
   );
 }

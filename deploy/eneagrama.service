@@ -1,0 +1,20 @@
+# /etc/systemd/system/eneagrama.service
+[Unit]
+Description=App Eneagrama (Next.js)
+After=network.target mariadb.service mysql.service
+
+[Service]
+Type=simple
+User=eneagrama
+WorkingDirectory=/opt/eneagrama/atual
+EnvironmentFile=/etc/eneagrama/eneagrama.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

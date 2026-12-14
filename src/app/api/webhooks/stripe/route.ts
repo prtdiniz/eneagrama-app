@@ -1,8 +1,8 @@
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { executar, linha, transacao } from "@/lib/db";
 
-/** Confirma pagamentos (cartão na hora; Pix e boleto chegam como async_payment_succeeded). */
+/** Confirma pagamentos (cartão na hora; Pix e boleto chegam como async_payment_succeeded). Idempotente. */
 export async function POST(req: Request) {
   const corpo = await req.text();
   let ev: Stripe.Event;
@@ -11,20 +11,22 @@ export async function POST(req: Request) {
   } catch {
     return new Response("assinatura inválida", { status: 400 });
   }
-  const db = supabaseAdmin();
   if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") {
     const s = ev.data.object as Stripe.Checkout.Session;
     if (s.payment_status !== "paid") return new Response("aguardando");
-    const { data: linhas } = await db.rpc("confirmar_pagamento", { p_session: s.id });
-    const p = Array.isArray(linhas) ? linhas[0] : null;
-    if (p?.tipo === "relatorio" && p.avaliacao_id) {
-      await db.from("avaliacoes").update({ liberado: true, liberado_por: "pagamento" }).eq("id", p.avaliacao_id);
-    } else if (p?.tipo === "creditos" && p.instituicao_id) {
-      await db.rpc("adicionar_creditos", { p_inst: p.instituicao_id, p_qtd: p.quantidade });
-    }
+    await transacao(async (c) => {
+      const p = await linha<{ tipo: string; avaliacao_id: string | null; instituicao_id: string | null; quantidade: number; status: string }>(
+        "SELECT tipo, avaliacao_id, instituicao_id, quantidade, status FROM pagamentos WHERE stripe_session_id = ? FOR UPDATE", [s.id], c);
+      if (!p || p.status === "pago") return;
+      await executar("UPDATE pagamentos SET status = 'pago', pago_em = UTC_TIMESTAMP() WHERE stripe_session_id = ?", [s.id], c);
+      if (p.tipo === "relatorio" && p.avaliacao_id)
+        await executar("UPDATE avaliacoes SET liberado = 1, liberado_por = 'pagamento' WHERE id = ?", [p.avaliacao_id], c);
+      else if (p.tipo === "creditos" && p.instituicao_id)
+        await executar("UPDATE instituicoes SET creditos = creditos + ? WHERE id = ?", [p.quantidade, p.instituicao_id], c);
+    });
   } else if (ev.type === "checkout.session.async_payment_failed" || ev.type === "checkout.session.expired") {
     const s = ev.data.object as Stripe.Checkout.Session;
-    await db.from("pagamentos").update({ status: "falhou" }).eq("stripe_session_id", s.id).eq("status", "pendente");
+    await executar("UPDATE pagamentos SET status = 'falhou' WHERE stripe_session_id = ? AND status = 'pendente'", [s.id]);
   }
   return new Response("ok");
 }

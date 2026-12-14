@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { supabaseNavegador } from "@/lib/supabase/client";
 
 export default function ExcluirConta() {
   const [confirmar, setConfirmar] = useState(false);
@@ -8,7 +7,7 @@ export default function ExcluirConta() {
   async function excluir() {
     setEstado("Excluindo…");
     const r = await fetch("/api/conta", { method: "DELETE" });
-    if (r.ok) { await supabaseNavegador().auth.signOut(); window.location.href = "/"; } else setEstado("Não foi possível excluir agora.");
+    if (r.ok) window.location.href = "/"; else setEstado("Não foi possível excluir agora.");
   }
   if (!confirmar) return <button className="sec" onClick={() => setConfirmar(true)}>Excluir minha conta</button>;
   return (

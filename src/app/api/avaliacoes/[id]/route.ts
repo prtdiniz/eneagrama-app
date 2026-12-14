@@ -1,4 +1,5 @@
-import { supabaseAdmin, usuarioAtual } from "@/lib/supabase/server";
+import { usuarioAtual } from "@/lib/auth";
+import { executar, jsonDb } from "@/lib/db";
 import { avaliacaoDoUsuario, json } from "@/lib/avaliacao";
 import { sanitizar } from "@/lib/scoring";
 
@@ -20,9 +21,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (!a) return json({ erro: "não encontrada" }, 404);
   if (a.status === "concluida") return json({ erro: "teste já concluído" }, 409);
   const b = await req.json().catch(() => ({}));
-  const upd: Record<string, unknown> = {};
-  if (b.respostas) upd.respostas = sanitizar(b.respostas);
-  if (typeof b.objetivo === "string") upd.pessoa = { ...a.pessoa, objetivo: b.objetivo.trim().slice(0, 300) };
-  if (Object.keys(upd).length) await supabaseAdmin().from("avaliacoes").update(upd).eq("id", a.id);
+  if (b.respostas) await executar("UPDATE avaliacoes SET respostas = ? WHERE id = ?", [jsonDb(sanitizar(b.respostas)), a.id]);
+  if (typeof b.objetivo === "string")
+    await executar("UPDATE avaliacoes SET pessoa = ? WHERE id = ?", [jsonDb({ ...a.pessoa, objetivo: b.objetivo.trim().slice(0, 300) }), a.id]);
   return json({ ok: true });
 }

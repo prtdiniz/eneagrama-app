@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { supabaseAdmin, usuarioAtual } from "@/lib/supabase/server";
+import { usuarioAtual } from "@/lib/auth";
+import { js, linhas } from "@/lib/db";
 import { nomeTipo } from "@/lib/questionario";
 import { FAIXAS_B2B, reais } from "@/lib/precos";
 import { SITE } from "@/lib/stripe";
@@ -11,16 +12,18 @@ const MINIMO_GRUPO = 5; // abaixo disso não mostramos distribuição, para prot
 export default async function Instituicao({ searchParams }: { searchParams: Promise<{ compra?: string }> }) {
   const user = await usuarioAtual();
   if (!user?.email) redirect("/entrar?next=/instituicao");
-  const db = supabaseAdmin();
-  const { data: insts } = await db.from("instituicoes").select("*").ilike("gestor_email", user.email);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const insts = await linhas<any>("SELECT * FROM instituicoes WHERE LOWER(gestor_email) = LOWER(?)", [user.email]);
   if (!insts?.length) return <><h1>Área da instituição</h1><p>Nenhuma instituição está ligada ao e-mail {user.email}. Fale com a gente para cadastrar sua empresa ou escola.</p></>;
   const compra = (await searchParams).compra === "1";
   return (
     <>
       {compra && <div className="card">Compra recebida. Os créditos aparecem assim que o pagamento for confirmado (Pix em segundos, boleto em até 2 dias úteis).</div>}
       {await Promise.all(insts.map(async (inst) => {
-        const { data: avs } = await db.from("avaliacoes").select("status, resultado").eq("instituicao_id", inst.id);
-        const concl = (avs ?? []).filter((a) => a.status === "concluida");
+        const avs = (await linhas<{ status: string; resultado: unknown }>("SELECT status, resultado FROM avaliacoes WHERE instituicao_id = ?", [inst.id]))
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          .map((a) => ({ status: a.status, resultado: js<any>(a.resultado) }));
+        const concl = avs.filter((a) => a.status === "concluida");
         const porTipo: Record<number, number> = {}, porCentro: Record<string, number> = {};
         for (const a of concl) { porTipo[a.resultado.tipo] = (porTipo[a.resultado.tipo] ?? 0) + 1; porCentro[a.resultado.centro] = (porCentro[a.resultado.centro] ?? 0) + 1; }
         const link = `${SITE()}/convite/${inst.codigo_convite}`;
@@ -29,7 +32,7 @@ export default async function Instituicao({ searchParams }: { searchParams: Prom
             <h1>{inst.nome}</h1>
             <div className="precos">
               <div className="card"><div className="small mut">Créditos disponíveis</div><div className="preco">{inst.creditos}</div></div>
-              <div className="card"><div className="small mut">Testes iniciados</div><div className="preco">{avs?.length ?? 0}</div></div>
+              <div className="card"><div className="small mut">Testes iniciados</div><div className="preco">{avs.length}</div></div>
               <div className="card"><div className="small mut">Testes concluídos</div><div className="preco">{concl.length}</div></div>
             </div>
             <h2>Link de convite</h2>

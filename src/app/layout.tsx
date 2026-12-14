@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main>{children}</main>
         <footer className="rodape">
-          <span>© {new Date().getFullYear()} nasafa.com.br</span>
+          <span>© {new Date().getFullYear()} eneagrama.nasafa.com.br</span>
           <Link href="/privacidade">Privacidade</Link>
           <Link href="/termos">Termos de uso</Link>
         </footer>

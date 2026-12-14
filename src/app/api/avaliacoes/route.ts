@@ -1,4 +1,6 @@
-import { supabaseAdmin, usuarioAtual } from "@/lib/supabase/server";
+import { randomUUID } from "node:crypto";
+import { garantirUsuario } from "@/lib/auth";
+import { executar, jsonDb, linha } from "@/lib/db";
 import { json } from "@/lib/avaliacao";
 
 const OPCOES = {
@@ -8,9 +10,8 @@ const OPCOES = {
 };
 const LIMITE_DIA = 5;
 
+/** Começa um teste. Cria a sessão anônima se a pessoa ainda não tiver uma. */
 export async function POST(req: Request) {
-  const user = await usuarioAtual();
-  if (!user) return json({ erro: "Sessão não encontrada. Recarregue a página." }, 401);
   const b = await req.json().catch(() => ({}));
   if (b.consentimento !== true) return json({ erro: "É preciso aceitar a política de privacidade." }, 400);
   const p = b.pessoa ?? {};
@@ -22,25 +23,26 @@ export async function POST(req: Request) {
     papel: String(p.papel ?? "").trim().slice(0, 80),
     objetivo: "",
   };
-  const db = supabaseAdmin();
-  const desde = new Date(Date.now() - 864e5).toISOString();
-  const { count } = await db.from("avaliacoes").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("criada_em", desde);
-  if ((count ?? 0) >= LIMITE_DIA) return json({ erro: "Limite de testes por dia atingido. Tente amanhã." }, 429);
 
-  let instituicao_id: string | null = null;
+  let instituicaoId: string | null = null;
   const codigo = String(b.codigo ?? "").trim().toUpperCase();
   if (codigo) {
-    const { data: inst } = await db.from("instituicoes").select("id, tipo").eq("codigo_convite", codigo).maybeSingle();
+    const inst = await linha<{ id: string; tipo: string }>("SELECT id, tipo FROM instituicoes WHERE codigo_convite = ?", [codigo]);
     if (!inst) return json({ erro: "Código de instituição não encontrado." }, 400);
-    instituicao_id = inst.id;
+    instituicaoId = inst.id;
     pessoa.contexto = inst.tipo;
     if (inst.tipo === "empresa" && pessoa.faixa === "adolescente") pessoa.faixa = "jovem";
   } else if (pessoa.faixa === "adolescente") {
     return json({ erro: "Para menores de 18 anos, o teste é feito pela escola, com código de instituição." }, 400);
   }
-  const { data, error } = await db.from("avaliacoes")
-    .insert({ user_id: user.id, instituicao_id, pessoa, consentimento_em: new Date().toISOString() })
-    .select("id").single();
-  if (error) return json({ erro: "Não foi possível iniciar o teste." }, 500);
-  return json({ id: data.id });
+
+  const user = await garantirUsuario();
+  const n = await linha<{ n: number }>("SELECT COUNT(*) AS n FROM avaliacoes WHERE usuario_id = ? AND criada_em > UTC_TIMESTAMP() - INTERVAL 1 DAY", [user.id]);
+  if (Number(n?.n ?? 0) >= LIMITE_DIA) return json({ erro: "Limite de testes por dia atingido. Tente amanhã." }, 429);
+  const id = randomUUID();
+  await executar(
+    "INSERT INTO avaliacoes (id, usuario_id, instituicao_id, pessoa, respostas, consentimento_em) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())",
+    [id, user.id, instituicaoId, jsonDb(pessoa), jsonDb({})],
+  );
+  return json({ id });
 }

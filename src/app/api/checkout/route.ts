@@ -1,4 +1,6 @@
-import { supabaseAdmin, usuarioAtual } from "@/lib/supabase/server";
+import { randomUUID } from "node:crypto";
+import { usuarioAtual } from "@/lib/auth";
+import { executar } from "@/lib/db";
 import { avaliacaoDoUsuario, json } from "@/lib/avaliacao";
 import { stripe, SITE } from "@/lib/stripe";
 import { PRECO_B2C_CENTAVOS } from "@/lib/precos";
@@ -21,6 +23,7 @@ export async function POST(req: Request) {
     cancel_url: `${SITE()}/resultado/${a.id}`,
     locale: "pt-BR",
   });
-  await supabaseAdmin().from("pagamentos").insert({ stripe_session_id: s.id, tipo: "relatorio", avaliacao_id: a.id, valor_centavos: PRECO_B2C_CENTAVOS });
+  await executar("INSERT INTO pagamentos (id, stripe_session_id, tipo, avaliacao_id, valor_centavos) VALUES (?, ?, 'relatorio', ?, ?)",
+    [randomUUID(), s.id, a.id, PRECO_B2C_CENTAVOS]);
   return json({ url: s.url });
 }

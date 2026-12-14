@@ -7,7 +7,7 @@ export default function Privacidade() {
       <h1>Política de privacidade</h1>
       <p className="aviso small">Rascunho. Revisar com assessoria jurídica antes do lançamento.</p>
       <h2>Quem somos</h2>
-      <p>Esta plataforma é operada por [RAZÃO SOCIAL], CNPJ 11.361.174/0001-04, com o domínio nasafa.com.br. Contato do encarregado de dados: [e-mail].</p>
+      <p>Esta plataforma é operada por [RAZÃO SOCIAL], CNPJ 11.361.174/0001-04, no endereço eneagrama.nasafa.com.br. Contato do encarregado de dados: [e-mail].</p>
       <h2>Quais dados coletamos</h2>
       <ul>
         <li>Dados que você informa: primeiro nome, forma de tratamento, faixa etária, contexto (empresa, escola ou pessoal), papel e, se quiser, um objetivo de desenvolvimento.</li>
@@ -24,7 +24,7 @@ export default function Privacidade() {
       <h2>Menores de idade</h2>
       <p>Pessoas de 14 a 17 anos só fazem o teste por meio da escola, que é responsável por obter a autorização dos pais ou responsáveis.</p>
       <h2>Com quem compartilhamos</h2>
-      <p>Provedores que operam a plataforma: Supabase (banco de dados, Brasil), Vercel (hospedagem), Anthropic (geração do texto) e Stripe (pagamentos).</p>
+      <p>Os dados ficam em servidor próprio. Provedores que participam da operação: Anthropic (geração do texto do relatório), Stripe (pagamentos) e o serviço de envio de e-mail [definir].</p>
       <h2>Seus direitos</h2>
       <p>Você pode acessar, corrigir e excluir seus dados a qualquer momento. A exclusão completa da conta está disponível em Minha conta.</p>
       <h2>Por quanto tempo guardamos</h2>

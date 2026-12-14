@@ -1,4 +1,6 @@
-import { supabaseAdmin, usuarioAtual } from "@/lib/supabase/server";
+import { randomUUID } from "node:crypto";
+import { usuarioAtual } from "@/lib/auth";
+import { executar, linha } from "@/lib/db";
 import { json } from "@/lib/avaliacao";
 import { stripe, SITE } from "@/lib/stripe";
 import { precoUnitarioB2B } from "@/lib/precos";
@@ -11,8 +13,7 @@ export async function POST(req: Request) {
   const qtd = Math.floor(Number(quantidade));
   const unit = precoUnitarioB2B(qtd);
   if (!unit) return json({ erro: "Quantidade fora das faixas disponíveis." }, 400);
-  const db = supabaseAdmin();
-  const { data: inst } = await db.from("instituicoes").select("id, nome, gestor_email").eq("id", String(instituicaoId ?? "")).maybeSingle();
+  const inst = await linha<{ id: string; nome: string; gestor_email: string }>("SELECT id, nome, gestor_email FROM instituicoes WHERE id = ?", [String(instituicaoId ?? "")]);
   if (!inst || inst.gestor_email.toLowerCase() !== user.email.toLowerCase()) return json({ erro: "sem acesso" }, 403);
   const s = await stripe().checkout.sessions.create({
     mode: "payment",
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
     cancel_url: `${SITE()}/instituicao`,
     locale: "pt-BR",
   });
-  await db.from("pagamentos").insert({ stripe_session_id: s.id, tipo: "creditos", instituicao_id: inst.id, quantidade: qtd, valor_centavos: unit * qtd });
+  await executar("INSERT INTO pagamentos (id, stripe_session_id, tipo, instituicao_id, quantidade, valor_centavos) VALUES (?, ?, 'creditos', ?, ?, ?)",
+    [randomUUID(), s.id, inst.id, qtd, unit * qtd]);
   return json({ url: s.url });
 }

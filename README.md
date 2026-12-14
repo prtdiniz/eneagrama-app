@@ -9,10 +9,12 @@ Teste de Eneagrama com relatório gratuito e relatório completo pago, escrito p
 
 | Parte | Ferramenta |
 |---|---|
-| App (telas e API) | Next.js 16, hospedado na Vercel |
-| Banco, login e regras de acesso | Supabase (Postgres + Auth), região São Paulo |
+| App (telas e API) | Next.js 16 em modo `standalone`, rodando com Node 22 na VPS |
+| Banco | MySQL 8+ ou MariaDB 10.6+ (`db/schema.sql`) |
+| Login | Próprio, sem senha: sessão anônima ao começar o teste e link de acesso por e-mail (SMTP) |
 | Relatórios | API da Anthropic, modelo `claude-opus-5-5`, só no servidor |
 | Pagamentos | Stripe Checkout (Pix, cartão; boleto para créditos B2B) com webhook |
+| Endereço | https://eneagrama.nasafa.com.br (Nginx ou Apache como proxy, SSL pelo Let's Encrypt) |
 
 ## Onde está cada coisa
 
@@ -23,62 +25,108 @@ Teste de Eneagrama com relatório gratuito e relatório completo pago, escrito p
 | `src/lib/relatorio.ts` | Prompts, esquemas de saída, validação e texto-base de reserva |
 | `src/lib/diagrama.ts` | Diagrama pessoal em SVG |
 | `src/lib/precos.ts` | Preço B2C e faixas B2B (**as faixas são valores de exemplo**) |
-| `supabase/migrations/` | Tabelas, funções e regras de acesso (RLS) |
+| `src/lib/db.ts`, `db/schema.sql` | Conexão e tabelas do MySQL/MariaDB |
+| `src/lib/auth.ts`, `src/lib/email.ts` | Sessões, links de acesso e envio de e-mail |
 | `src/app/teste` | Cadastro, questionário, desempate |
 | `src/app/resultado/[id]` | Diagrama, relatório, desbloqueio, salvar acesso, PDF (imprimir) |
 | `src/app/instituicao` | Painel do gestor B2B |
 | `src/app/admin` | Sua área: criar clientes B2B e ajustar créditos |
 | `src/app/privacidade`, `src/app/termos` | **Rascunhos** para revisão jurídica |
+| `deploy/` | systemd, Nginx, Apache e script de publicação |
+| `scripts/limpeza.mjs` | Limpeza diária (testes abandonados, sessões e links vencidos) |
 
-## Publicar pela primeira vez
+## Publicar na VPS (eneagrama.nasafa.com.br)
 
-Faça nesta ordem. Leva cerca de 1 hora.
+Comandos para Ubuntu/Debian com Nginx; os equivalentes para Apache estão em `deploy/apache-eneagrama.conf`. Leva cerca de 1 hora.
 
-### 1. Supabase
-1. Crie um projeto em [supabase.com](https://supabase.com), região **South America (São Paulo)**.
-2. Em **SQL Editor**, cole e rode o conteúdo de `supabase/migrations/0001_init.sql`.
-3. Em **Authentication > Sign In / Providers**, ative **Allow anonymous sign-ins** (a pessoa começa o teste sem cadastro) e mantenha **Email** ativo.
-4. Em **Authentication > URL Configuration**, coloque `https://nasafa.com.br` em *Site URL* e `https://nasafa.com.br/auth/callback` em *Redirect URLs*.
-5. Em **Authentication > Emails**, configure um SMTP próprio (por exemplo Resend) para os e-mails de acesso saírem com o seu domínio. O SMTP padrão do Supabase tem limite baixo de envio.
-6. Anote em **Project Settings > API**: URL, chave `anon` e chave `service_role`.
+### 1. DNS
+No painel onde o domínio nasafa.com.br é gerenciado, crie um registro **A** com nome `eneagrama` apontando para o IP da VPS (e **AAAA** se a VPS tiver IPv6). Confira com `dig +short eneagrama.nasafa.com.br`.
 
-### 2. Anthropic
-1. Crie a conta em [console.anthropic.com](https://console.anthropic.com), adicione créditos e gere uma **API key**.
-2. Custo estimado: cerca de US$ 0,07 por relatório gratuito e US$ 0,20 por completo.
+### 2. Banco de dados
+No servidor MySQL/MariaDB que já está no ar:
 
-### 3. Stripe
-1. Ative a conta no Brasil com o CNPJ da empresa.
-2. Em **Settings > Payment methods**, ative **Pix** (e **Boleto**, para créditos B2B).
-3. Em **Developers > API keys**, copie a chave secreta.
-4. Em **Developers > Webhooks**, crie um endpoint `https://nasafa.com.br/api/webhooks/stripe` com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` e `checkout.session.expired`. Copie o *signing secret*.
-5. Comece em **modo de teste** (chaves `sk_test_...`) e troque para as chaves de produção quando o fluxo estiver validado.
+```sql
+CREATE DATABASE eneagrama CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'eneagrama'@'localhost' IDENTIFIED BY 'UMA_SENHA_FORTE';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON eneagrama.* TO 'eneagrama'@'localhost';
+FLUSH PRIVILEGES;
+```
 
-### 4. Vercel
-1. Em [vercel.com](https://vercel.com), importe o repositório `prtdiniz/eneagrama-app`.
-2. Em **Settings > Environment Variables**, cadastre todas as variáveis de `.env.example`. Em `ADMIN_EMAILS`, coloque o seu e-mail.
-3. Faça o deploy.
-4. Em **Settings > Domains**, adicione `nasafa.com.br` e siga as instruções de DNS no seu registrador.
+Se o banco estiver em outra máquina, troque `localhost` pelo IP da VPS do app e libere a porta 3306 só para esse IP.
 
-### 5. Primeiro cliente B2B (piloto)
-1. Entre em `https://nasafa.com.br/entrar` com o e-mail de `ADMIN_EMAILS` e abra `/admin`.
+### 3. Node.js e usuário do app
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git
+sudo useradd --system --create-home --home-dir /opt/eneagrama --shell /bin/bash eneagrama
+sudo -u eneagrama git clone https://github.com/prtdiniz/eneagrama-app.git /opt/eneagrama/fonte
+sudo -u eneagrama mysql -u eneagrama -p eneagrama < /opt/eneagrama/fonte/db/schema.sql
+echo 'eneagrama ALL=(root) NOPASSWD: /usr/bin/systemctl restart eneagrama' | sudo tee /etc/sudoers.d/eneagrama
+```
+O repositório é privado: para o `git clone`, crie uma *deploy key* (GitHub > repositório > Settings > Deploy keys) ou um token de leitura.
+
+### 4. Configuração (senhas ficam só na VPS)
+```bash
+sudo mkdir -p /etc/eneagrama
+sudo cp /opt/eneagrama/fonte/.env.example /etc/eneagrama/eneagrama.env
+sudo nano /etc/eneagrama/eneagrama.env      # preencha banco, Anthropic, Stripe, SMTP, ADMIN_EMAILS
+sudo chown root:eneagrama /etc/eneagrama/eneagrama.env && sudo chmod 640 /etc/eneagrama/eneagrama.env
+```
+
+### 5. Serviço e primeira publicação
+```bash
+sudo cp /opt/eneagrama/fonte/deploy/eneagrama.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable eneagrama
+sudo -u eneagrama bash /opt/eneagrama/fonte/deploy/publicar.sh
+```
+Para publicar versões novas depois, rode só a última linha. Para voltar à versão anterior: `sudo ln -sfn "$(readlink /opt/eneagrama/anterior)" /opt/eneagrama/atual && sudo systemctl restart eneagrama`.
+
+### 6. Nginx e SSL
+```bash
+sudo cp /opt/eneagrama/fonte/deploy/nginx-eneagrama.conf /etc/nginx/sites-available/eneagrama.nasafa.com.br
+sudo ln -s ../sites-available/eneagrama.nasafa.com.br /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d eneagrama.nasafa.com.br
+```
+Isso não mexe no site nasafa.com.br: é um bloco separado, só para o subdomínio.
+
+### 7. Limpeza diária
+```bash
+echo '30 3 * * * eneagrama cd /opt/eneagrama/fonte && /usr/bin/node --env-file=/etc/eneagrama/eneagrama.env scripts/limpeza.mjs >> /opt/eneagrama/limpeza.log 2>&1' | sudo tee /etc/cron.d/eneagrama
+```
+
+### 8. Contas externas
+- **Anthropic:** em [console.anthropic.com](https://console.anthropic.com), adicione créditos e gere a API key. Custo estimado: US$ 0,07 por relatório gratuito e US$ 0,20 por completo.
+- **Stripe:** ative a conta com o CNPJ, ative **Pix** (e **Boleto**) em *Settings > Payment methods*, e crie o webhook `https://eneagrama.nasafa.com.br/api/webhooks/stripe` com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` e `checkout.session.expired`. Comece com as chaves de teste.
+- **E-mail (SMTP):** use o e-mail do domínio ou um serviço como Resend ou Brevo. Configure SPF e DKIM do remetente no DNS para os links não caírem no spam.
+
+### 9. Primeiro cliente B2B (piloto)
+1. Entre em `https://eneagrama.nasafa.com.br/entrar` com o e-mail de `ADMIN_EMAILS` e abra `/admin`.
 2. Crie a instituição com o e-mail do gestor e os créditos do piloto.
 3. O gestor entra em `/entrar` com o e-mail dele e abre **Instituições**: lá estão o link de convite, os créditos e o painel do grupo.
+
+### Backup
+O banco tem os resultados e pagamentos. Inclua `eneagrama` na rotina de backup do servidor, por exemplo:
+`mysqldump --single-transaction eneagrama | gzip > /backup/eneagrama-$(date +%F).sql.gz`
 
 ## Desenvolvimento local
 
 ```bash
 npm install
-cp .env.example .env.local        # preencha
-npx supabase start                # Supabase local (precisa de Docker); aplica as migrações
+docker run -d --name mariadb -e MARIADB_ROOT_PASSWORD=raiz -e MARIADB_DATABASE=eneagrama -e MARIADB_USER=eneagrama -e MARIADB_PASSWORD=teste -p 3306:3306 mariadb:10.11
+docker exec -i mariadb mariadb -ueneagrama -pteste eneagrama < db/schema.sql
+cp .env.example .env.local    # DATABASE_URL=mysql://eneagrama:teste@127.0.0.1:3306/eneagrama ; SITE_URL=http://localhost:3000
 npm run dev
 ```
+
+Sem `SMTP_URL`, os links de acesso aparecem no log do app.
 
 Testes:
 
 ```bash
-npm test                          # cálculo contra a planilha
-npm run build && npm start        # em outro terminal
-node scripts/e2e.mjs              # fluxo completo B2C e B2B contra o Supabase local
+npm test                                                         # cálculo contra a planilha
+npm run build && cp -r .next/static .next/standalone/.next/
+PORT=3000 node --env-file=.env.local .next/standalone/server.js > /tmp/app.log 2>&1 &
+node --env-file=.env.local scripts/e2e.mjs /tmp/app.log          # fluxo completo B2C, login e B2B
 ```
 
 Para testar o webhook localmente, use a [Stripe CLI](https://docs.stripe.com/stripe-cli): `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
@@ -92,10 +140,10 @@ Para testar o webhook localmente, use a [Stripe CLI](https://docs.stripe.com/str
 - Menores de 18 anos só pelo canal escola (com código).
 - Aviso fixo: o resultado não deve ser usado para selecionar, promover, avaliar ou desligar pessoas.
 - A pessoa pode excluir a conta e todos os dados em **Minha conta**.
+- Sessões e links de acesso: no banco ficam só os hashes; link vale 30 minutos, uso único, até 5 por hora por e-mail.
 
 ## Pendências antes de vender
 
 - [ ] Revisão jurídica de `privacidade` e `termos` (razão social, encarregado de dados, política de reembolso).
 - [ ] Confirmar as faixas de preço B2B em `src/lib/precos.ts`.
 - [ ] Primeiro teste com IA real (a geração foi testada com o texto-base, sem chave da Anthropic).
-- [ ] Rotina para apagar testes não concluídos após 90 dias (prometido na política de privacidade).

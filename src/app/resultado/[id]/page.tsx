@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { usuarioAtual } from "@/lib/supabase/server";
+import { usuarioAtual } from "@/lib/auth";
 import { avaliacaoDoUsuario } from "@/lib/avaliacao";
 import { diagramaSVG } from "@/lib/diagrama";
 import { nomeTipo } from "@/lib/questionario";
@@ -76,7 +76,7 @@ export default async function PaginaResultado({ params, searchParams }: { params
       )}
 
       <div className="naoimprime">
-        {user.is_anonymous && <SalvarAcesso />}
+        {!user.email && <SalvarAcesso proximo={`/resultado/${a.id}`} />}
         <div className="linha"><Imprimir /><a className="btn sec" href="/minha-conta">Meus testes</a></div>
       </div>
       <p className="nota">{AVISO_USO}</p>

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
-import { supabaseSessao } from "@/lib/supabase/server";
+import { consumirLinkAcesso, criarSessao, encerrarSessao } from "@/lib/auth";
+import { SITE } from "@/lib/stripe";
 
+/** Destino do link enviado por e-mail. */
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const code = url.searchParams.get("code");
-  const prox = url.searchParams.get("next") ?? "/minha-conta";
-  if (code) await (await supabaseSessao()).auth.exchangeCodeForSession(code);
-  return NextResponse.redirect(new URL(prox.startsWith("/") ? prox : "/minha-conta", url.origin));
+  const token = new URL(req.url).searchParams.get("token") ?? "";
+  const r = token ? await consumirLinkAcesso(token) : null;
+  if (!r) return NextResponse.redirect(`${SITE()}/entrar?expirado=1`);
+  await encerrarSessao();
+  await criarSessao(r.usuarioId);
+  return NextResponse.redirect(`${SITE()}${r.proximo}`);
 }

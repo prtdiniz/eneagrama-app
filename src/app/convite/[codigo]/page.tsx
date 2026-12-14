@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { linha } from "@/lib/db";
 
 export const metadata = { title: "Convite | Eneagrama" };
 
 export default async function Convite({ params }: { params: Promise<{ codigo: string }> }) {
   const codigo = (await params).codigo.toUpperCase();
-  const { data: inst } = await supabaseAdmin().from("instituicoes").select("nome").eq("codigo_convite", codigo).maybeSingle();
+  const inst = await linha<{ nome: string }>("SELECT nome FROM instituicoes WHERE codigo_convite = ?", [codigo]);
   if (!inst) return <><h1>Convite não encontrado</h1><p>Confira o link com quem enviou o convite.</p></>;
   return (
     <>
